@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timezone, timedelta
 from sqlalchemy.orm import Session
 
 from app.models import User
@@ -15,7 +15,7 @@ def get_contextual_suggestions(
     weather: str = "clear",
     hour: int | None = None,
 ) -> dict:
-    h = datetime.now().hour if hour is None else hour
+    h = datetime.now(timezone(timedelta(hours=5, minutes=30))).hour if hour is None else hour
     if 6 <= h < 11:
         meal_slot = "breakfast"
         cuisines = ["South Indian", "Healthy"]
@@ -46,8 +46,12 @@ def get_contextual_suggestions(
 
     picks = []
     for c in cuisines:
-        found = search_restaurants(db, user, cuisine=c, max_price=user.budget or 500, limit=2)
-        picks.extend(found)
+        found = search_restaurants(db, user, cuisine=c, max_price=user.budget, limit=2)
+        for row in found:
+            row["sample_dishes"] = [d for d in row["sample_dishes"]
+                                    if d["price"] + row["delivery_fee"] <= user.budget]
+            if row["sample_dishes"]:
+                picks.append(row)
 
     # Deduplicate by restaurant id
     seen = set()

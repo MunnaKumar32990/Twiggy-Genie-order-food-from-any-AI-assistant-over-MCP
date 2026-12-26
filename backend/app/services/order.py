@@ -18,7 +18,7 @@ from app.guardrails import (
     validate_confirmation_token,
 )
 from app.models import CartItem, ConfirmationToken, Dish, Order, OrderItem, Restaurant, User
-from app.services.cart import view_cart
+from app.services.cart import view_cart, invalidate, lock_cart, spending_limit
 
 
 ORDER_STAGES = ["PLACED", "ACCEPTED", "PREPARING", "OUT_FOR_DELIVERY", "DELIVERED"]
@@ -81,8 +81,11 @@ def serialize_order(order: Order, db: Session | None = None) -> dict:
     }
 
 
-def preview_order(db: Session, user: User) -> dict:
+def preview_order(db: Session, user: User, *, chat=False) -> dict:
+    lock_cart(db, user)
     cart = view_cart(db, user)
+    if cart["total"] > spending_limit(db, user):
+        raise GuardrailViolation("BUDGET_EXCEEDED", "Cart exceeds budget.", status_code=409)
     if not cart["items"]:
         raise GuardrailViolation("EMPTY_CART", "Your cart is empty. Add at least one dish first.", status_code=400)
 
@@ -115,6 +118,9 @@ def preview_order(db: Session, user: User) -> dict:
         used=False,
         expires_at=expires_at,
     )
+    policy = invalidate(db, user)
+    if chat:
+        policy.chat_preview = confirmation_id
     db.add(rec)
     db.commit()
 
@@ -146,8 +152,13 @@ def place_order(
     confirmation_id: str,
     confirm_high_value: bool = False,
 ) -> dict:
+    lock_cart(db, user)
     token = db.get(ConfirmationToken, confirmation_id.strip())
     validate_confirmation_token(token, user, secondary_confirmed=confirm_high_value)
+    cart = view_cart(db, user)
+    if (cart["items"] != token.cart_snapshot or cart["total"] != token.total
+            or token.delivery_address != user.address or token.total > spending_limit(db, user)):
+        raise GuardrailViolation("STALE_PREVIEW", "Review your updated cart first.", status_code=409)
 
     restaurant = db.get(Restaurant, token.restaurant_id)
     if not restaurant:
@@ -160,8 +171,11 @@ def place_order(
             enforce_cart_item_guardrails(user, restaurant, dish)
 
     # Mark confirmation_id used atomically before creating order
-    token.used = True
-    token.used_at = _utcnow()
+    claimed = db.query(ConfirmationToken).filter_by(id=token.id, used=False).update(
+        {"used": True, "used_at": _utcnow()}, synchronize_session=False)
+    if claimed != 1:
+        raise GuardrailViolation("CONFIRMATION_ALREADY_USED", "Preview is no longer active.", status_code=409)
+    invalidate(db, user).spending_limit = None
     if confirm_high_value:
         token.secondary_confirmed = True
 

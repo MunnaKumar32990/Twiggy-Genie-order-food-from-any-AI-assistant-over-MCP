@@ -13,7 +13,7 @@ from urllib.request import urlretrieve
 
 from sqlalchemy.orm import Session
 
-from app.config import settings
+from app.config import BACKEND_DIR, settings
 from app.db import SessionLocal, init_db
 from app.guardrails import sanitize_untrusted_text
 from app.models import Dish, Restaurant
@@ -21,6 +21,8 @@ from app.models import Dish, Restaurant
 
 def ensure_dataset_files(dataset_dir: Path | None = None) -> Path:
     target = Path(dataset_dir or settings.dataset_dir)
+    if dataset_dir is None and not target.is_absolute():
+        target = (BACKEND_DIR / target).resolve()
     if (target / "restaurants.json").exists() and (target / "dishes.json").exists():
         return target
 

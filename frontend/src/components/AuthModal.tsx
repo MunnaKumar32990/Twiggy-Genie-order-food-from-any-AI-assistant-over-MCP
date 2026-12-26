@@ -8,7 +8,8 @@ const ALLERGENS = ['peanut', 'dairy', 'gluten', 'soy', 'shellfish', 'egg', 'tree
 export function AuthModal({ onAuth }: { onAuth: (user: UserProfile) => void }) {
   const [mode, setMode] = useState<'signup' | 'login'>('signup')
   const [email, setEmail] = useState('')
-  const [password, setPassword] = useState('demo1234')
+  const [password, setPassword] = useState('')
+  const [address, setAddress] = useState('')
   const [name, setName] = useState('Aarav Sharma')
   const [city, setCity] = useState('Bengaluru')
   const [diet, setDiet] = useState<'veg' | 'jain' | 'eggetarian' | 'nonveg'>('veg')
@@ -27,7 +28,7 @@ export function AuthModal({ onAuth }: { onAuth: (user: UserProfile) => void }) {
     try {
       const res =
         mode === 'signup'
-          ? await api.signup({ email, password, name, city, diet, allergens, budget })
+          ? await api.signup({ email, password, name, city, address: address.trim() || undefined, diet, allergens, budget })
           : await api.login(email, password)
       setToken(res.token)
       onAuth(res.user)
@@ -85,6 +86,9 @@ export function AuthModal({ onAuth }: { onAuth: (user: UserProfile) => void }) {
 
           {mode === 'signup' && (
             <>
+              <label>Delivery address
+                <input className="text-input" placeholder="Use default city address" value={address} onChange={e => setAddress(e.target.value)} />
+              </label>
               <div className="grid-2">
                 <div className="field">
                   <label>Name</label>

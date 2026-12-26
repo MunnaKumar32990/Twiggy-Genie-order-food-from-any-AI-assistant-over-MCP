@@ -15,6 +15,7 @@ export function ExplorePanel({ city, onCartChange }: Props) {
   const [maxEta, setMaxEta] = useState('')
   const [weather, setWeather] = useState('clear')
   const [headline, setHeadline] = useState('')
+  const [picks, setPicks] = useState<Restaurant[]>([])
   const [restaurants, setRestaurants] = useState<Restaurant[]>([])
   const [err, setErr] = useState('')
 
@@ -40,7 +41,11 @@ export function ExplorePanel({ city, onCartChange }: Props) {
   }, [city])
 
   useEffect(() => {
-    api.suggestions(weather).then((s) => setHeadline(s.headline)).catch(() => {})
+    let active = true
+    api.suggestions(weather).then(s => {
+      if (active) { setHeadline(s.headline); setPicks(s.suggestions) }
+    }).catch(() => { if (active) setPicks([]) })
+    return () => { active = false }
   }, [weather, city])
 
   const quickAdd = async (dishId: string) => {
@@ -59,6 +64,12 @@ export function ExplorePanel({ city, onCartChange }: Props) {
         <div>
           <div style={{ fontSize: 12, color: 'var(--accent)', fontWeight: 600 }}>CONTEXTUAL SUGGESTIONS</div>
           <div style={{ fontSize: 15, fontWeight: 700 }}>{headline || `Top safe picks in ${city}`}</div>
+          {picks.slice(0, 3).map(r => {
+            const d = r.sample_dishes?.[0]
+            return d && <button key={r.id} className="btn btn-ghost" onClick={() => quickAdd(d.id)}>
+              + {d.name} · ₹{d.price}
+            </button>
+          })}
         </div>
         <div style={{ display: 'flex', gap: 6 }}>
           <button className={`chip ${weather === 'clear' ? 'accent' : ''}`} style={{ cursor: 'pointer' }} onClick={() => setWeather('clear')}><Sun size={12} /> Clear</button>

@@ -7,6 +7,7 @@ import { ChatPanel } from './components/ChatPanel'
 import { ExplorePanel } from './components/ExplorePanel'
 import { GroupOrderModal } from './components/GroupOrderModal'
 import { OrdersPanel } from './components/OrdersPanel'
+import { GuestMenu } from './components/GuestMenu'
 import type { Cart, Order, UserProfile } from './types'
 
 const EMPTY_CART: Cart = {
@@ -21,6 +22,11 @@ const EMPTY_CART: Cart = {
 }
 
 export default function App() {
+  const code = new URLSearchParams(window.location.search).get('group')
+  return code ? <GuestMenu code={code} /> : <Workspace />
+}
+
+function Workspace() {
   const [user, setUser] = useState<UserProfile | null>(null)
   const [tab, setTab] = useState<'chat' | 'explore'>('chat')
   const [cart, setCart] = useState<Cart>(EMPTY_CART)
@@ -100,6 +106,7 @@ export default function App() {
         <main className="main-pane">
           {user && tab === 'chat' && (
             <ChatPanel
+              orders={orders}
               user={user}
               usualPrompt={usualPrompt}
               onCartChange={setCart}

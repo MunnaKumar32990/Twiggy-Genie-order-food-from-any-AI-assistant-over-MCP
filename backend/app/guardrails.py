@@ -233,7 +233,7 @@ def validate_confirmation_token(
             "Order rejected: confirmation_id has expired. Call preview_order again.",
             status_code=410,
         )
-    if token.total > settings.high_value_threshold_inr and not (secondary_confirmed or token.secondary_confirmed):
+    if token.total > settings.high_value_threshold_inr and not secondary_confirmed:
         raise GuardrailViolation(
             "SECONDARY_CONFIRMATION_REQUIRED",
             f"Order total ₹{token.total} exceeds ₹{settings.high_value_threshold_inr}. "

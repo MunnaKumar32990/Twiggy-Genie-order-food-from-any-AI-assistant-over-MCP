@@ -4,23 +4,43 @@ import type { Order } from '../types'
 
 const STAGES = ['PLACED', 'ACCEPTED', 'PREPARING', 'OUT_FOR_DELIVERY', 'DELIVERED']
 
-export function OrdersPanel({ orders, onOrdersUpdate }: { orders: Order[]; onOrdersUpdate: (o: Order[]) => void }) {
+export function OrdersPanel({ orders, onOrdersUpdate }: { orders: Order[]; onOrdersUpdate: React.Dispatch<React.SetStateAction<Order[]>> }) {
   useEffect(() => {
     const token = getToken()
     if (!token) return
-    const active = orders.find((o) => o.status !== 'DELIVERED' && o.status !== 'CANCELLED')
-    if (!active) return
-
-    const es = new EventSource(`${API_BASE}/api/orders/${active.order_id}/stream?token=${encodeURIComponent(token)}`)
-    es.addEventListener('status', (ev: any) => {
-      try {
-        const updated: Order = JSON.parse(ev.data)
-        onOrdersUpdate(orders.map((o) => (o.order_id === updated.order_id ? updated : o)))
-      } catch {
-        // ignore
+    const controller = new AbortController()
+    const { signal } = controller
+    async function watch(id: string) {
+      while (!signal.aborted) {
+        try {
+          const res = await fetch(`${API_BASE}/api/orders/${id}/stream`, {
+            headers: { Authorization: 'Bearer ' + token }, signal,
+          })
+          if (res.status === 401 || res.status === 404) return
+          if (!res.ok || !res.body) throw new Error('Status stream unavailable')
+          const reader = res.body.pipeThrough(new TextDecoderStream()).getReader()
+          let buffer = ''
+          while (!signal.aborted) {
+            const { value, done } = await reader.read()
+            if (done) break
+            const events = (buffer + value).split('\n\n')
+            buffer = events.pop() || ''
+            for (const event of events) {
+              const line = event.split('\n').find(l => l.startsWith('data:'))
+              if (!line || signal.aborted) continue
+              const updated: Order = JSON.parse(line.slice(5))
+              onOrdersUpdate(prev => prev.map(o => o.order_id === id ? updated : o))
+              if (['DELIVERED', 'CANCELLED'].includes(updated.status)) return
+            }
+          }
+        } catch {
+          if (signal.aborted) return
+        }
+        await new Promise(resolve => setTimeout(resolve, 3000))
       }
-    })
-    return () => es.close()
+    }
+    for (const o of orders) if (!['DELIVERED', 'CANCELLED'].includes(o.status)) void watch(o.order_id)
+    return () => controller.abort()
   }, [orders.map((o) => `${o.order_id}:${o.status}`).join('|')])
 
   if (orders.length === 0) {

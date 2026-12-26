@@ -74,14 +74,7 @@ def create_eval_token(payload: EvalTokenRequest, db: Session = Depends(get_db)):
     db.refresh(user)
 
     token = issue_token(db, user, label="eval")
-    return EvalTokenResponse(
-        token=token,
-        user_id=user.id,
-        diet=user.diet,
-        allergens=list(user.allergens or []),
-        city=user.city,
-        budget=user.budget,
-    )
+    return EvalTokenResponse(token=token)
 
 
 @router.post("/api/auth/signup")
@@ -169,6 +162,8 @@ def update_profile(
         user.allergens = normalize_allergens(payload.allergens)
     if payload.budget is not None:
         user.budget = payload.budget
+    from app.services.cart import invalidate
+    invalidate(db, user).spending_limit = None
     db.commit()
     db.refresh(user)
     return _serialize_user(user)

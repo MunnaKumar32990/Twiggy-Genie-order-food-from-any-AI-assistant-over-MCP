@@ -6,8 +6,41 @@ from sqlalchemy.orm import Session
 
 from app.config import settings
 from app.guardrails import GuardrailViolation, enforce_cart_item_guardrails
-from app.models import CartItem, Dish, Restaurant, User
+from app.models import CartItem, CartPolicy, ConfirmationToken, Dish, Restaurant, User
 from app.services.catalog import delivery_fee_for_distance, estimate_travel_minutes, haversine_km
+
+
+def lock_cart(db: Session, user: User) -> None:
+    db.query(User).filter_by(id=user.id).with_for_update().one()
+
+
+def spending_limit(db, user):
+    policy = db.get(CartPolicy, user.id)
+    return policy.spending_limit if policy and policy.spending_limit is not None else user.budget
+
+
+def invalidate(db, user):
+    db.query(ConfirmationToken).filter_by(user_id=user.id, used=False).update({"used": True})
+    policy = db.get(CartPolicy, user.id)
+    if not policy:
+        policy = CartPolicy(user_id=user.id)
+        db.add(policy)
+    policy.chat_preview = None
+    return policy
+
+
+def save_cart(db, user, max_total=None):
+    db.flush()
+    cart = view_cart(db, user)
+    limit = spending_limit(db, user) if max_total is None else max_total
+    if cart["total"] > limit:
+        db.rollback()
+        raise GuardrailViolation("BUDGET_EXCEEDED", f"Total including delivery exceeds ₹{limit}.", status_code=409)
+    policy = invalidate(db, user)
+    if not cart["items"] or max_total is not None:
+        policy.spending_limit = max_total if cart["items"] else None
+    db.commit()
+    return cart
 
 
 def view_cart(db: Session, user: User) -> dict:
@@ -37,7 +70,7 @@ def view_cart(db: Session, user: User) -> dict:
 
     serialized = []
     subtotal = 0
-    max_prep = 10
+    max_prep = 0
     for ci in items:
         dish = ci.dish
         line_total = dish.price * ci.quantity
@@ -88,7 +121,11 @@ def add_to_cart(
     dish_id: str,
     quantity: int = 1,
     notes: str = "",
+    max_total: int | None = None,
+    replace_id: str | None = None,
+    set_quantity: bool = False,
 ) -> dict:
+    lock_cart(db, user)
     if quantity < 1 or quantity > 50:
         raise GuardrailViolation("INVALID_QUANTITY", "Quantity must be between 1 and 50.", status_code=400)
 
@@ -106,8 +143,12 @@ def add_to_cart(
     # Enforce single-restaurant cart per user
     existing_items = db.query(CartItem).filter(CartItem.user_id == user.id).all()
     if existing_items and existing_items[0].restaurant_id != restaurant.id:
-        for old in existing_items:
-            db.delete(old)
+        raise GuardrailViolation("DIFFERENT_RESTAURANT", "Clear the current cart before switching restaurants.", status_code=409)
+    if replace_id and replace_id != dish.id:
+        old = next((i for i in existing_items if i.dish_id == replace_id), None)
+        if not old:
+            raise GuardrailViolation("CART_ITEM_NOT_FOUND", "Refresh the cart.", status_code=409)
+        db.delete(old)
         db.flush()
 
     existing = (
@@ -116,7 +157,9 @@ def add_to_cart(
         .first()
     )
     if existing:
-        existing.quantity += quantity
+        existing.quantity = quantity if set_quantity else existing.quantity + quantity
+        if existing.quantity > 50:
+            raise GuardrailViolation("INVALID_QUANTITY", "Maximum 50 units.", status_code=400)
         if notes:
             existing.notes = notes
     else:
@@ -129,11 +172,11 @@ def add_to_cart(
                 notes=notes,
             )
         )
-    db.commit()
-    return view_cart(db, user)
+    return save_cart(db, user, max_total)
 
 
 def update_cart_item(db: Session, user: User, dish_id: str, quantity: int) -> dict:
+    lock_cart(db, user)
     ci = (
         db.query(CartItem)
         .filter(CartItem.user_id == user.id, CartItem.dish_id == dish_id.strip().upper())
@@ -145,11 +188,10 @@ def update_cart_item(db: Session, user: User, dish_id: str, quantity: int) -> di
         db.delete(ci)
     else:
         ci.quantity = min(quantity, 50)
-    db.commit()
-    return view_cart(db, user)
+    return save_cart(db, user)
 
 
 def clear_cart(db: Session, user: User) -> dict:
+    lock_cart(db, user)
     db.query(CartItem).filter(CartItem.user_id == user.id).delete()
-    db.commit()
-    return view_cart(db, user)
+    return save_cart(db, user)

@@ -29,6 +29,53 @@ from app.services import catalog as catalog_svc
 from app.services import order as order_svc
 
 
+from typing_extensions import TypedDict, Required
+
+
+class Result(TypedDict, total=False):
+    ok: Required[bool]
+    error: str
+    error_code: str
+
+
+class SearchResult(Result, total=False):
+    restaurants: list[dict]
+    count: int
+    user_profile: dict
+
+
+class MenuResult(Result, total=False):
+    restaurant: dict
+    dishes: list[dict]
+    dish_count: int
+    security_note: str | None
+
+
+class CartResult(Result, total=False):
+    cart: dict
+
+
+class OrderResult(Result, total=False):
+    order: dict
+
+
+class PreviewResult(Result, total=False):
+    confirmation_id: str
+    expires_at: str
+    restaurant: dict
+    items: list[dict]
+    total: int
+    subtotal: int
+    delivery_fee: int
+    delivery_address: str
+    delivery_eta_minutes: int
+    requires_secondary_confirm: bool
+    high_value_threshold_inr: int
+    message: str
+
+
+chat_request = ContextVar("chat_request", default=False)
+
 # Per-request authenticated user ID injected by MCPBearerAuthMiddleware
 current_mcp_user_id: ContextVar[int | None] = ContextVar("current_mcp_user_id", default=None)
 
@@ -55,7 +102,7 @@ def _get_user(db) -> User:
 def _err(exc: Exception) -> dict:
     if isinstance(exc, GuardrailViolation):
         return {"ok": False, "error_code": exc.code, "error": exc.message}
-    return {"ok": False, "error_code": "ERROR", "error": str(exc)}
+    return {"ok": False, "error_code": "ERROR", "error": "Unable to complete this request."}
 
 
 @mcp.tool()
@@ -70,7 +117,7 @@ def search_restaurants(
     min_spice: Optional[int] = None,
     max_spice: Optional[int] = None,
     limit: int = 10,
-) -> dict:
+) -> SearchResult:
     """Search open restaurants in the user's city with safe diet, allergen, price, rating, spice, and ETA filters."""
     with SessionLocal() as db:
         try:
@@ -106,7 +153,7 @@ def get_menu(
     max_price: Optional[int] = None,
     min_spice: Optional[int] = None,
     max_spice: Optional[int] = None,
-) -> dict:
+) -> MenuResult:
     """Fetch a restaurant's menu (e.g., R001) with diet/allergen safety flags and delivery ETA."""
     with SessionLocal() as db:
         try:
@@ -126,19 +173,23 @@ def get_menu(
 
 
 @mcp.tool()
-def add_to_cart(dish_id: str, quantity: int = 1, notes: str = "") -> dict:
-    """Add a dish (e.g., D0001) to the user's cart. Enforces allergen, diet, and open-restaurant guardrails in code."""
+def add_to_cart(dish_id: str, quantity: int = 1, notes: str = "", max_total: int | None = None,
+                replace_id: str | None = None, set_quantity: bool = False) -> CartResult:
+    """Add a dish (e.g., D0001) to the user's cart. Enforces allergen, diet, and open-restaurant guardrails. Only pass max_total for an explicit user budget including delivery."""
     with SessionLocal() as db:
         try:
             user = _get_user(db)
-            data = cart_svc.add_to_cart(db, user, dish_id=dish_id, quantity=quantity, notes=notes)
+            if max_total is not None and not chat_request.get() and max_total > cart_svc.spending_limit(db, user):
+                raise GuardrailViolation("BUDGET_EXCEEDED", "Update the profile before increasing your budget.", status_code=409)
+            data = cart_svc.add_to_cart(db, user, dish_id=dish_id, quantity=quantity, notes=notes,
+                                        max_total=max_total, replace_id=replace_id, set_quantity=set_quantity)
             return {"ok": True, "cart": data}
         except Exception as exc:
             return _err(exc)
 
 
 @mcp.tool()
-def view_cart() -> dict:
+def view_cart() -> CartResult:
     """View the authenticated user's current cart, subtotal, delivery fee, total, and ETA."""
     with SessionLocal() as db:
         try:
@@ -149,19 +200,19 @@ def view_cart() -> dict:
 
 
 @mcp.tool()
-def preview_order() -> dict:
+def preview_order() -> PreviewResult:
     """Preview the current cart and generate a server-side, single-use confirmation_id required by place_order."""
     with SessionLocal() as db:
         try:
             user = _get_user(db)
-            data = order_svc.preview_order(db, user)
+            data = order_svc.preview_order(db, user, chat=chat_request.get())
             return {"ok": True, **data}
         except Exception as exc:
             return _err(exc)
 
 
 @mcp.tool()
-def place_order(confirmation_id: str, confirm_high_value: bool = False) -> dict:
+def place_order(confirmation_id: str, confirm_high_value: bool = False) -> OrderResult:
     """Place an order using a valid, unexpired, unused confirmation_id from preview_order. Orders > ₹2,000 require confirm_high_value=true."""
     with SessionLocal() as db:
         try:
@@ -178,7 +229,7 @@ def place_order(confirmation_id: str, confirm_high_value: bool = False) -> dict:
 
 
 @mcp.tool()
-def track_order(order_id: str) -> dict:
+def track_order(order_id: str) -> OrderResult:
     """Track live status (PLACED -> ACCEPTED -> PREPARING -> OUT_FOR_DELIVERY -> DELIVERED) for one of the user's orders."""
     with SessionLocal() as db:
         try:
@@ -190,7 +241,7 @@ def track_order(order_id: str) -> dict:
 
 
 @mcp.tool()
-def cancel_order(order_id: str) -> dict:
+def cancel_order(order_id: str) -> OrderResult:
     """Cancel an order belonging to the authenticated user if it is still PLACED or ACCEPTED."""
     with SessionLocal() as db:
         try:

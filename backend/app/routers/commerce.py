@@ -10,7 +10,7 @@ from app.db import SessionLocal, get_db
 from app.guardrails import GuardrailViolation
 from app.models import User
 from app.schemas import AddToCartRequest, PlaceOrderRequest, UpdateCartItemRequest
-from app.security import get_current_user, resolve_user_from_token
+from app.security import get_current_user
 from app.services import cart as cart_svc
 from app.services import catalog as catalog_svc
 from app.services import order as order_svc
@@ -150,14 +150,11 @@ def cancel_order(order_id: str, user: User = Depends(get_current_user), db: Sess
 
 
 @router.get("/orders/{order_id}/stream")
-async def stream_order_status(order_id: str, token: Optional[str] = Query(default=None)):
+async def stream_order_status(order_id: str, user: User = Depends(get_current_user)):
     """G3: Server-Sent Events stream pushing live order status transitions into chat/UI."""
     with SessionLocal() as db:
-        user = resolve_user_from_token(db, token)
-        if not user:
-            raise HTTPException(status_code=401, detail="Invalid or missing token query parameter.")
         try:
-            initial = order_svc.track_order(db, user, order_id)
+            order_svc.track_order(db, user, order_id)
         except GuardrailViolation as exc:
             raise _http_err(exc)
         user_id = user.id

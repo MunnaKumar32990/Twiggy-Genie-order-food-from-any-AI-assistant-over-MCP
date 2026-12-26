@@ -1,0 +1,15 @@
+**
+!backend/
+!backend/app/
+!backend/app/**/*.py
+!backend/requirements.txt
+!frontend/
+!frontend/src/
+!frontend/src/**
+!frontend/package*.json
+!frontend/index.html
+!frontend/*.ts
+!frontend/tsconfig.json
+!data/
+!data/twiggy_genie_v1/
+!data/twiggy_genie_v1/*.json

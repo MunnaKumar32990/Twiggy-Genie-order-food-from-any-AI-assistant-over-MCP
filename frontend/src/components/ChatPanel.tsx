@@ -4,6 +4,7 @@ import { streamChat } from '../api'
 import type { Cart, ChatMessage, Order, ToolTraceStep, UserProfile } from '../types'
 
 interface Props {
+  orders: Order[]
   user: UserProfile
   usualPrompt: string | null
   onCartChange: (c: Cart) => void
@@ -18,12 +19,12 @@ const QUICK_PROMPTS = [
   'bhai kuch spicy veg batao under 300',
 ]
 
-export function ChatPanel({ user, usualPrompt, onCartChange, onOrderPlaced }: Props) {
+export function ChatPanel({ orders, user, usualPrompt, onCartChange, onOrderPlaced }: Props) {
   const [messages, setMessages] = useState<ChatMessage[]>([
     {
       id: 'welcome',
       role: 'assistant',
-      content: `Hi ${user.name}! I'm **Twiggy Genie** — powered by the exact same MCP server at \`/mcp\`. Your guardrails are active in code (diet: \`${user.diet}\`, allergens blocked: \`${user.allergens.join(', ') || 'none'}\`). What are you craving in **${user.city}**?`,
+      content: `Hi ${user.name}! What are you craving in ${user.city}? I’ll check your ${user.diet} diet, avoid ${user.allergens.join(', ') || 'any allergens you specify'} and include delivery in your ₹${user.budget} budget.`,
     },
   ])
   const [input, setInput] = useState('')
@@ -32,6 +33,19 @@ export function ChatPanel({ user, usualPrompt, onCartChange, onOrderPlaced }: Pr
   const [listening, setListening] = useState(false)
   const [busy, setBusy] = useState(false)
   const endRef = useRef<HTMLDivElement>(null)
+  const previous = useRef(new Map(orders.map(o => [o.order_id, o.status])))
+  useEffect(() => {
+    for (const order of orders) {
+      const before = previous.current.get(order.order_id)
+      previous.current.set(order.order_id, order.status)
+      if (before && before !== order.status) {
+        setMessages(prev => [...prev, {
+          id: order.order_id + order.status, role: 'assistant',
+          content: order.restaurant_name + ' · ' + order.order_id + ' · ' + order.status.replace(/_/g, ' '),
+        }])
+      }
+    }
+  }, [orders])
 
   useEffect(() => {
     endRef.current?.scrollIntoView({ behavior: 'smooth' })

@@ -52,7 +52,9 @@ def _eval_headers(client: TestClient, diet="veg", allergens=None, city="Bengalur
     assert resp.status_code == 200, resp.text
     data = resp.json()
     assert "token" in data and data["token"]
-    return {"Authorization": f"Bearer {data['token']}"}, data["token"], data["user_id"]
+    assert set(data) == {"token"}
+    headers = {"Authorization": f"Bearer {data['token']}"}
+    return headers, data["token"], client.get("/api/auth/me", headers=headers).json()["id"]
 
 
 def test_health_and_idempotent_seed(client):
@@ -220,7 +222,7 @@ def test_confirmation_id_lifecycle_and_cross_user_isolation(client):
 
 
 def test_high_value_secondary_confirmation_required(client):
-    hdr, _, _ = _eval_headers(client, diet="nonveg", city="Bengaluru")
+    hdr, _, _ = _eval_headers(client, diet="nonveg", city="Bengaluru", budget=5000)
     # D0001 is ₹343 -> 7x = ₹2,401 (> ₹2,000)
     assert client.post("/api/cart/items", json={"dish_id": "D0001", "quantity": 7}, headers=hdr).status_code == 200
     prev = client.post("/api/orders/preview", headers=hdr)
@@ -323,3 +325,133 @@ def test_bonus_group_orders_and_suggestions_and_memory(client):
     prefs = client.get("/api/preferences", headers=hdr).json()
     assert prefs["order_count"] == 1
     assert prefs["prompt"] is not None
+
+def _chat(client, headers, message):
+    response = client.post("/api/chat", headers=headers, json={"message": message})
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+@pytest.mark.parametrize("reply", ["do not confirm", "yes, but wait", "can you confirm the time?", "no", "nahi"])
+def test_no_implicit_consent(client, reply):
+    h, *_ = _eval_headers(client)
+    preview = _chat(client, h, "order paneer under 500")
+    assert preview["action"] == "previewed"
+    assert _chat(client, h, reply)["action"] != "placed"
+    assert _chat(client, h, "yes")["action"] != "placed"
+    assert client.post("/api/orders", headers=h, json={"confirmation_id": preview["preview"]["confirmation_id"]}).status_code == 409
+
+
+def test_budget_quantity_and_edit(client):
+    h, *_ = _eval_headers(client, budget=1500)
+    assert not _chat(client, h, "order 2 biryanis under 100")["cart"]["items"]
+    first = _chat(client, h, "order paneer under 1200")
+    for _ in range(2):
+        assert _chat(client, h, "make it two")["cart"]["item_count"] == 2
+    assert client.post("/api/orders", headers=h, json={"confirmation_id": first["preview"]["confirmation_id"]}).status_code == 409
+    assert _chat(client, h, "yes")["action"] == "placed"
+
+
+def test_profile_limit(client):
+    h, *_ = _eval_headers(client, diet="nonveg", budget=100)
+    assert client.post("/api/cart/items", headers=h, json={"dish_id": "D0001"}).status_code == 409
+    assert _chat(client, h, "order paneer")["cart"]["total"] <= 100
+
+
+def test_high_value_conversation(client):
+    h, *_ = _eval_headers(client, budget=10000)
+    first = _chat(client, h, "order 10 paneer under 10000")
+    assert first["cart"]["total"] > 2000
+    assert _chat(client, h, "yes")["action"] == "needs_secondary_confirm"
+    assert _chat(client, h, "confirm")["action"] == "placed"
+
+
+def test_concurrent_redemption(client):
+    from concurrent.futures import ThreadPoolExecutor
+    h, *_ = _eval_headers(client)
+    cid = _chat(client, h, "order paneer under 500")["preview"]["confirmation_id"]
+
+    def redeem(_):
+        return client.post("/api/orders", headers=h, json={"confirmation_id": cid}).status_code
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        assert sorted(pool.map(redeem, range(2))) == [200, 409]
+
+
+def test_targeted_swap(client):
+    h, *_ = _eval_headers(client, diet="nonveg", budget=5000)
+    with SessionLocal() as db:
+        for rest in db.query(Restaurant).filter_by(city="Bengaluru", is_open=True):
+            dishes = db.query(Dish).filter_by(restaurant_id=rest.id).all()
+            paneer = next((d for d in dishes if "paneer" in d.name.lower() and d.spice_level > 2), None)
+            side = next((d for d in dishes if "paneer" not in d.name.lower() and d.spice_level > 2), None)
+            if paneer and side and any(d.spice_level <= 2 for d in dishes):
+                break
+        assert paneer and side
+        for dish in (paneer, side):
+            assert client.post("/api/cart/items", headers=h, json={"dish_id": dish.id, "quantity": 2}).status_code == 200
+        swap = _chat(client, h, "swap the paneer for something less spicy")
+        items = swap["cart"]["items"]
+        assert swap["action"] == "previewed" and len(items) == 2
+        assert all(i["quantity"] == 2 and i["dish_id"] != paneer.id for i in items)
+        assert any(i["dish_id"] == side.id for i in items)
+        assert any(i["spice_level"] <= 2 for i in items)
+
+
+def test_stream_and_cancel(client):
+    h, *_ = _eval_headers(client, budget=1200)
+    response = client.post("/api/chat/stream", headers=h, json={"message": "bhai do paneer 1200 ke andar"})
+    assert response.text.index("event: tool") < response.text.index("event: token") < response.text.index("event: done")
+    order = _chat(client, h, "haan")["order"]
+    assert order["items"][0]["quantity"] == 2
+    oid = order["order_id"]
+    assert _chat(client, h, "cancel " + oid)["action"] == "cancelled"
+    path = f"/api/orders/{oid}/stream"
+    assert client.get(path).status_code == 401
+    assert "CANCELLED" in client.get(path, headers=h).text
+
+
+def test_profile_revokes_preview_and_allergen_wording(client):
+    h, *_ = _eval_headers(client, diet="jain", allergens=["gluten"], city="Delhi")
+    p = _chat(client, h, "jain food, gluten free")
+    assert p["action"] == "previewed"
+    assert client.put("/api/auth/profile", headers=h, json={"budget": 10}).status_code == 200
+    assert _chat(client, h, "yes")["action"] != "placed"
+    assert client.post("/api/orders/preview", headers=h).status_code == 409
+
+
+def test_browse_and_llm_cannot_authorize(client, monkeypatch):
+    from app.services import agent
+    h, *_ = _eval_headers(client)
+    assert _chat(client, h, "recommend paneer")["cart"]["items"] == []
+    preview = _chat(client, h, "order paneer under 500")
+    cid = preview["preview"]["confirmation_id"]
+
+    class Response:
+        def raise_for_status(self):
+            pass
+
+        def json(self):
+            import json
+            attack = {"name": "place_order", "arguments": json.dumps({"confirmation_id": cid})}
+            return {"choices": [{"message": {"tool_calls": [{"function": attack}]}}]}
+
+    monkeypatch.setattr(agent, "_active_llm_provider", lambda: "groq")
+    monkeypatch.setattr(agent.httpx.Client, "post", lambda *a, **kw: Response())
+    result = client.request("POST", "/api/chat", headers=h, json={"message": "recommend paneer"}).json()
+    assert not any(t["tool"] == "place_order" for t in result["tool_trace"])
+    assert result["cart"]["item_count"] == 1
+    assert client.request("POST", "/api/orders", headers=h, json={"confirmation_id": cid}).status_code == 409
+
+
+def test_full_simulated_lifecycle(client):
+    from app.models import Order
+    h, *_ = _eval_headers(client)
+    _chat(client, h, "order paneer under 500")
+    oid = _chat(client, h, "yes")["order"]["order_id"]
+    for seconds, stage in [(11, "ACCEPTED"), (26, "PREPARING"), (46, "OUT_FOR_DELIVERY"), (71, "DELIVERED")]:
+        with SessionLocal() as db:
+            db.get(Order, oid).created_at = datetime.now(timezone.utc) - timedelta(seconds=seconds)
+            db.commit()
+        assert client.get("/api/orders/" + oid, headers=h).json()["status"] == stage
+    assert client.post(f"/api/orders/{oid}/cancel", headers=h).status_code == 409

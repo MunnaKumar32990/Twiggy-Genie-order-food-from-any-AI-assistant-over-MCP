@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { api } from '../api'
 import type { Cart } from '../types'
 
@@ -14,6 +14,12 @@ export function GroupOrderModal({ restaurantId, onClose, onCartLoaded }: Props) 
   const [name, setName] = useState('Priya')
   const [dishId, setDishId] = useState('')
   const [err, setErr] = useState('')
+  const code = group?.share_code
+  useEffect(() => {
+    if (!code) return
+    const timer = setInterval(() => api.getGroup(code).then(setGroup).catch(e => setErr(e.message)), 4000)
+    return () => clearInterval(timer)
+  }, [code])
 
   const create = async () => {
     setErr('')
@@ -40,9 +46,12 @@ export function GroupOrderModal({ restaurantId, onClose, onCartLoaded }: Props) 
 
   const loadIntoCart = async () => {
     if (!group) return
-    const res = await api.loadGroupCart(group.share_code)
-    onCartLoaded(res.cart)
-    onClose()
+    try {
+      const res = await api.loadGroupCart(group.share_code)
+      onCartLoaded(res.cart)
+      if (res.skipped_by_guardrail.length) setErr(res.skipped_by_guardrail.map(i => i.reason).join(' '))
+      else onClose()
+    } catch (e) { setErr(String(e)) }
   }
 
   return (
@@ -68,7 +77,8 @@ export function GroupOrderModal({ restaurantId, onClose, onCartLoaded }: Props) 
         ) : (
           <>
             <div className="chip accent" style={{ marginBottom: 10 }}>
-              Share link: {window.location.origin}{group.share_path}
+              <a href={group.share_path} target="_blank" rel="noreferrer">Open guest menu</a>
+              <button className="btn btn-ghost" onClick={() => navigator.clipboard.writeText(window.location.origin + group.share_path)}>Copy link</button>
             </div>
             <div className="grid-2">
               <input className="text-input" placeholder="Friend name" value={name} onChange={(e) => setName(e.target.value)} />
@@ -86,7 +96,8 @@ export function GroupOrderModal({ restaurantId, onClose, onCartLoaded }: Props) 
               ))}
             </div>
             <div style={{ display: 'flex', gap: 8 }}>
-              <button className="btn btn-primary" onClick={loadIntoCart}>Load into My Cart (₹{group.total})</button>
+              {err && <p role="alert">{err}</p>}
+              <button className="btn btn-primary" disabled={!group.items.length || group.status !== 'OPEN'} onClick={loadIntoCart}>Replace my cart (₹{group.total})</button>
               <button className="btn btn-ghost" onClick={onClose}>Close</button>
             </div>
           </>

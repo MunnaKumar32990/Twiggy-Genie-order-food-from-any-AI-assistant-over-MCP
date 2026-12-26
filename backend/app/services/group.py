@@ -59,7 +59,12 @@ def get_group_by_code(db: Session, share_code: str) -> dict:
     grp = db.query(GroupOrder).filter(GroupOrder.share_code == share_code.strip()).first()
     if not grp:
         raise GuardrailViolation("GROUP_NOT_FOUND", "Group order link not found.", status_code=404)
-    return serialize_group(grp)
+    data = serialize_group(grp)
+    data["menu"] = [
+        {"id": d.id, "name": d.name, "price": d.price, "diet": d.veg_type, "allergens": d.allergens}
+        for d in db.query(Dish).filter_by(restaurant_id=grp.restaurant_id).order_by(Dish.name)
+    ]
+    return data
 
 
 def add_item_to_group(
@@ -95,6 +100,8 @@ def load_group_into_host_cart(db: Session, host: User, share_code: str) -> dict:
     grp = db.query(GroupOrder).filter(GroupOrder.share_code == share_code.strip()).first()
     if not grp or grp.host_user_id != host.id:
         raise GuardrailViolation("GROUP_NOT_FOUND", "Group order not found for this host.", status_code=404)
+    if not grp.items or grp.status != "OPEN":
+        raise GuardrailViolation("GROUP_UNAVAILABLE", "Add items to an open group first.", status_code=409)
     clear_cart(db, host)
     skipped = []
     for it in grp.items:

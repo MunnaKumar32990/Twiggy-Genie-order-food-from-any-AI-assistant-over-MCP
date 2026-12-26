@@ -11,11 +11,6 @@ class EvalTokenRequest(BaseModel):
 
 class EvalTokenResponse(BaseModel):
     token: str
-    user_id: int
-    diet: str
-    allergens: list[str]
-    city: str
-    budget: int
 
 
 class SignupRequest(BaseModel):

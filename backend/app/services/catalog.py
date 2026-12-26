@@ -35,7 +35,7 @@ def delivery_fee_for_distance(distance_km: float) -> int:
 def compute_restaurant_eta(restaurant: Restaurant, user: User, prep_minutes: int = 18) -> tuple[float, int]:
     dist = haversine_km(user.lat, user.lng, restaurant.lat, restaurant.lng)
     travel = estimate_travel_minutes(dist)
-    return round(dist, 2), prep_minutes + travel
+    return dist, prep_minutes + travel
 
 
 def serialize_dish(dish: Dish, user: User | None = None, travel_minutes: int = 0) -> dict:
@@ -79,7 +79,7 @@ def serialize_restaurant(
         "open_hours": restaurant.open_hours,
         "is_open": bool(restaurant.is_open),
         "price_band": restaurant.price_band,
-        "distance_km": dist_km,
+        "distance_km": round(dist_km, 2),
         "travel_minutes": estimate_travel_minutes(dist_km),
         "delivery_eta_minutes": eta,
         "delivery_fee": delivery_fee_for_distance(dist_km),
@@ -141,7 +141,7 @@ def search_restaurants(
         dishes = db.query(Dish).filter(Dish.restaurant_id == r.id).all()
         safe_dishes = []
         for d in dishes:
-            if not check_diet_allowed(effective_diet, d):
+            if not check_diet_allowed(user.diet, d) or not check_diet_allowed(effective_diet, d):
                 continue
             if find_allergen_conflicts(user.allergens or [], d):
                 continue
@@ -169,7 +169,7 @@ def search_restaurants(
         best_prep = min(d.prep_minutes for d in safe_dishes)
         row = serialize_restaurant(r, user, min_prep=best_prep)
         row["matching_safe_dishes"] = len(safe_dishes)
-        row["sample_dishes"] = [serialize_dish(d, user, travel) for d in safe_dishes[:4]]
+        row["sample_dishes"] = [serialize_dish(d, user, travel) for d in safe_dishes]
         row["min_price"] = min(d.price for d in safe_dishes)
         results.append(row)
 

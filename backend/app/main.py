@@ -1,9 +1,10 @@
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
+from fastapi.staticfiles import StaticFiles
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.config import settings
+from app.config import REPO_ROOT, settings
 from app.db import SessionLocal, init_db
 from app.mcp_server import get_mcp_asgi_app, mcp
 from app.models import Restaurant
@@ -40,6 +41,18 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+class ExactMCPPath:
+    """Dispatch POST /mcp without redirecting a bearer-authenticated request."""
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] == "http" and scope["path"] == "/mcp":
+            scope = dict(scope, path="/mcp/", raw_path=b"/mcp/")
+        await self.app(scope, receive, send)
+
+
+app.add_middleware(ExactMCPPath)
 app.include_router(auth_router.router)
 app.include_router(commerce_router.router)
 app.include_router(agent_router.router)
@@ -60,3 +73,8 @@ def health():
         "mcp_endpoint": "/mcp",
         "eval_token_endpoint": "/api/eval/token",
     }
+
+
+assets = REPO_ROOT / "frontend" / "dist"
+if (assets / "index.html").is_file():
+    app.mount("/", StaticFiles(directory=assets, html=True), name="web")

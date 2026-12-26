@@ -39,6 +39,7 @@ export const api = {
     email: string
     password: string
     name: string
+    address?: string
     city: string
     diet: string
     allergens: string[]
@@ -49,7 +50,7 @@ export const api = {
     req<{ token: string; user: UserProfile }>('/api/auth/login', { method: 'POST', body: JSON.stringify({ email, password }) }),
 
   evalToken: (payload: { diet: string; allergens: string[]; city: string; budget: number }) =>
-    req<{ token: string; user_id: number }>('/api/eval/token', { method: 'POST', body: JSON.stringify(payload) }),
+    req<{ token: string }>('/api/eval/token', { method: 'POST', body: JSON.stringify(payload) }),
 
   me: () => req<UserProfile>('/api/auth/me'),
 

@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { ShoppingBag, ShieldAlert, Trash2 } from 'lucide-react'
 import { api } from '../api'
 import type { Cart, Order, OrderPreview } from '../types'
@@ -15,6 +15,10 @@ export function CartPanel({ cart, onCartChange, onOrderPlaced, onOpenGroup }: Pr
   const [confirmHighValue, setConfirmHighValue] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  useEffect(() => {
+    setPreview(null)
+    setConfirmHighValue(false)
+  }, [cart])
 
   const updateQty = async (dishId: string, qty: number) => {
     setError('')
