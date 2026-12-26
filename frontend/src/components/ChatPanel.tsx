@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
-import { Mic, MicOff, Send, ShieldCheck, Sparkles, Volume2, Wrench } from 'lucide-react'
+import { Mic, MicOff, ArrowUp, ShieldCheck, Sparkles, Volume2, Wrench, Flame, Salad, Soup, IceCreamBowl, ArrowUpRight, Languages, Leaf, Wallet, Ban } from 'lucide-react'
+import { Genie } from './Genie'
 import { streamChat } from '../api'
 import type { Cart, ChatMessage, Order, ToolTraceStep, UserProfile } from '../types'
 
 interface Props {
+  cart: Cart
   orders: Order[]
   user: UserProfile
   usualPrompt: string | null
@@ -11,22 +13,19 @@ interface Props {
   onOrderPlaced: (o: Order) => void
 }
 
-const QUICK_PROMPTS = [
-  'order something spicy under 300 that arrives in 30 minutes, no peanuts, I am vegetarian',
-  'get me a light jain lunch',
-  'something nice',
-  'order 10 paneer biryanis for the office',
-  'bhai kuch spicy veg batao under 300',
-]
-
-export function ChatPanel({ orders, user, usualPrompt, onCartChange, onOrderPlaced }: Props) {
-  const [messages, setMessages] = useState<ChatMessage[]>([
-    {
-      id: 'welcome',
-      role: 'assistant',
-      content: `Hi ${user.name}! What are you craving in ${user.city}? I’ll check your ${user.diet} diet, avoid ${user.allergens.join(', ') || 'any allergens you specify'} and include delivery in your ₹${user.budget} budget.`,
-    },
-  ])
+export function ChatPanel({ cart, orders, user, usualPrompt, onCartChange, onOrderPlaced }: Props) {
+  const [messages, setMessages] = useState<ChatMessage[]>([])
+  const inputRef = useRef<HTMLInputElement>(null)
+  const options = [
+    { icon: Flame, title: 'Something spicy', hint: 'Ready in 30 min', text: 'Order something spicy under ' + Math.min(300, user.budget) + ' that arrives in 30 minutes' },
+    { icon: Salad, title: 'Light & fresh', hint: 'A mild Jain lunch', text: 'Get me a light Jain lunch' },
+    { icon: Soup, title: 'Biryani', hint: 'Find a local favourite', text: 'Find biryani near me' },
+    { icon: IceCreamBowl, title: 'Sweet treats', hint: 'Dessert under ₹' + Math.min(150,user.budget), text: 'A dessert under ' + Math.min(150,user.budget) },
+  ]
+  const draft = (text: string) => {
+    setInput(text)
+    inputRef.current?.focus()
+  }
   const [input, setInput] = useState('')
   const [hinglish, setHinglish] = useState(false)
   const [voiceOut, setVoiceOut] = useState(false)
@@ -48,7 +47,7 @@ export function ChatPanel({ orders, user, usualPrompt, onCartChange, onOrderPlac
   }, [orders])
 
   useEffect(() => {
-    endRef.current?.scrollIntoView({ behavior: 'smooth' })
+    if (messages.length) endRef.current?.scrollIntoView({ behavior: 'smooth' })
   }, [messages])
 
   const speak = (text: string) => {
@@ -121,7 +120,7 @@ export function ChatPanel({ orders, user, usualPrompt, onCartChange, onOrderPlac
               )
             )
             if (res.cart) onCartChange(res.cart)
-            if (res.order && res.action === 'placed') onOrderPlaced(res.order)
+            if (res.order && ['placed','cancelled'].includes(res.action)) onOrderPlaced(res.order)
             speak(res.reply)
           },
         }
@@ -138,36 +137,40 @@ export function ChatPanel({ orders, user, usualPrompt, onCartChange, onOrderPlac
   return (
     <div style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
       <div className="chat-header">
-        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
-          <span className="chip safe"><ShieldCheck size={13} /> Diet: {user.diet}</span>
-          <span className="chip danger">Blocked: {user.allergens.length ? user.allergens.join(', ') : 'none'}</span>
-          <span className="chip">{user.city}</span>
+        <div className="prefs">
+          <span className="chip safe"><Leaf size={14} />{user.diet === 'veg' ? 'Vegetarian' : user.diet === 'nonveg' ? 'Non-veg' : user.diet}</span>
+          {!!user.allergens.length && <span className="chip danger"><Ban size={13} />No {user.allergens.join(', ').replace(/_/g, ' ')}</span>}
+          <span className="chip"><Wallet size={14}/>₹{user.budget} budget</span>
         </div>
-        <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
-          <button className={`chip ${hinglish ? 'accent' : ''}`} style={{ cursor: 'pointer' }} onClick={() => setHinglish((v) => !v)}>
-            Hinglish {hinglish ? 'ON' : 'OFF'}
-          </button>
-          <button className={`chip ${voiceOut ? 'accent' : ''}`} style={{ cursor: 'pointer' }} onClick={() => setVoiceOut((v) => !v)}>
-            <Volume2 size={13} /> Voice Out
-          </button>
+        <div className="actions">
+          <button aria-pressed={hinglish} onClick={() => setHinglish(v => !v)}><Languages size={16}/>Hinglish</button>
+          <button aria-pressed={voiceOut} onClick={() => { if (voiceOut) window.speechSynthesis?.cancel(); setVoiceOut(v => !v) }}><Volume2 size={16}/>Read aloud</button>
         </div>
       </div>
 
-      <div className="chat-messages">
-        {usualPrompt && (
-          <div className="chip accent" style={{ alignSelf: 'flex-start', cursor: 'pointer', padding: '7px 12px' }} onClick={() => send('order my usual')}>
-            <Sparkles size={13} /> {usualPrompt} (Click to reorder)
+      <div className="chat-messages" role="log" aria-label="Conversation with Genie">
+        {!messages.length && <section className="intro">
+          <Genie />
+          <h1>{hinglish ? 'Aaj kya khayenge?' : 'What are you craving?'}</h1>
+          <p>{hinglish ? 'Apni pasand batao, ya neeche se chuno.' : 'Tell me what you feel like, or start with an idea below.'}</p>
+          <div className="ideas">
+            {options.map(({ icon: Icon, title, hint, text }) =>
+              <button key={title} onClick={() => draft(text)}>
+                <span className="pic"><Icon size={23} /></span>
+                <span><strong>{title}</strong><small>{hint}</small></span>
+                <ArrowUpRight size={17}/>
+              </button>)}
           </div>
-        )}
-
+          {usualPrompt && <button className="usual" onClick={() => draft('Order my usual')}><Sparkles size={15}/>{usualPrompt}</button>}
+        </section>}
         {messages.map((m) => (
           <div key={m.id} className={`msg ${m.role}`}>
-            <div style={{ whiteSpace: 'pre-wrap' }}>{m.content || (m.streaming ? 'Thinking...' : '')}</div>
+            <div style={{ whiteSpace: 'pre-wrap' }}>{m.content.replace(/\*\*|`/g, '') || (m.streaming ? 'Checking your request…' : '')}</div>
 
             {m.guardrails && m.guardrails.length > 0 && (
               <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap', marginTop: 8 }}>
                 {m.guardrails.map((g) => (
-                  <span key={g} className="chip warn">🛡️ {g}</span>
+                  <span key={g} className="chip warn">{g.toLowerCase().replace(/_/g,' ')}</span>
                 ))}
               </div>
             )}
@@ -175,7 +178,7 @@ export function ChatPanel({ orders, user, usualPrompt, onCartChange, onOrderPlac
             {m.toolTrace && m.toolTrace.length > 0 && (
               <div className="tool-trace">
                 <div style={{ fontSize: 11, color: 'var(--muted)', display: 'flex', alignItems: 'center', gap: 5 }}>
-                  <Wrench size={11} /> MCP Tool Trace ({m.mode || 'mcp'})
+                  <Wrench size={11} /> MCP tool calls · {m.toolTrace.length}
                 </div>
                 {m.toolTrace.map((t, i) => (
                   <div key={i} className={`tool-step ${t.ok ? '' : 'blocked'}`}>
@@ -193,28 +196,29 @@ export function ChatPanel({ orders, user, usualPrompt, onCartChange, onOrderPlac
       </div>
 
       <div className="chat-input-bar">
-        <div className="quick-prompts">
-          {QUICK_PROMPTS.map((qp) => (
-            <button key={qp} className="quick-btn" onClick={() => send(qp)}>
-              {qp}
-            </button>
-          ))}
-        </div>
+        {cart.item_count > 0 && !busy && <div className="quick-prompts">
+          <button className="quick-btn" onClick={() => send('preview')}>Review cart · ₹{cart.total}</button>
+          {cart.items.length === 1 && <button className="quick-btn" onClick={() => draft('Make it two')}>Make it two</button>}
+          <button className="quick-btn" onClick={() => send('Do not confirm')}>Hold off</button>
+        </div>}
         <div className="input-row">
           <button className={`btn ${listening ? 'btn-primary' : 'btn-ghost'}`} onClick={toggleVoiceInput} title="Voice input">
             {listening ? <MicOff size={16} /> : <Mic size={16} />}
           </button>
           <input
+            ref={inputRef}
+            aria-label="Message Genie"
             className="text-input"
             value={input}
             onChange={(e) => setInput(e.target.value)}
-            onKeyDown={(e) => e.key === 'Enter' && send()}
-            placeholder={hinglish ? 'Kuch bhi bolo — e.g. spicy veg under 300...' : 'Ask Genie to order, swap, track, or reply yes...'}
+            onKeyDown={(e) => e.key === 'Enter' && !e.nativeEvent.isComposing && send()}
+            placeholder={hinglish ? 'Aaj kya khayenge?' : 'Ask Genie for a dish…'}
           />
-          <button className="btn btn-primary" disabled={busy || !input.trim()} onClick={() => send()}>
-            <Send size={15} /> Send
+          <button aria-label="Send message" className="btn btn-primary" disabled={busy || !input.trim()} onClick={() => send()}>
+            <ArrowUp size={21} />
           </button>
         </div>
+        <small className="reassure"><ShieldCheck size={14}/> You’ll review every order before it’s placed.</small>
       </div>
     </div>
   )

@@ -68,7 +68,7 @@ export function GroupOrderModal({ restaurantId, onClose, onCartLoaded }: Props) 
               <label>Restaurant ID</label>
               <input className="text-input" value={restaurantId} readOnly />
             </div>
-            {err && <div style={{ color: '#fca5a5', fontSize: 12, marginBottom: 8 }}>{err}</div>}
+            {err && <div style={{ color: 'var(--red)', fontSize: 12, marginBottom: 8 }}>{err}</div>}
             <div style={{ display: 'flex', gap: 8 }}>
               <button className="btn btn-primary" onClick={create}>Create Share Link</button>
               <button className="btn btn-ghost" onClick={onClose}>Close</button>
@@ -81,7 +81,7 @@ export function GroupOrderModal({ restaurantId, onClose, onCartLoaded }: Props) 
               <button className="btn btn-ghost" onClick={() => navigator.clipboard.writeText(window.location.origin + group.share_path)}>Copy link</button>
             </div>
             <div className="grid-2">
-              <input className="text-input" placeholder="Friend name" value={name} onChange={(e) => setName(e.target.value)} />
+              <input className="text-input" placeholder="Friend name" required value={name} onChange={(e) => setName(e.target.value)} />
               <input className="text-input" placeholder="Dish ID (e.g. D0001)" value={dishId} onChange={(e) => setDishId(e.target.value)} />
             </div>
             <button className="btn btn-ghost" style={{ marginTop: 8, width: '100%' }} onClick={addItem}>

@@ -1,4 +1,5 @@
 import { useEffect } from 'react'
+import { Bike } from 'lucide-react'
 import { API_BASE, api, getToken } from '../api'
 import type { Order } from '../types'
 
@@ -46,8 +47,8 @@ export function OrdersPanel({ orders, onOrdersUpdate }: { orders: Order[]; onOrd
   if (orders.length === 0) {
     return (
       <div className="card">
-        <h3>Live Orders</h3>
-        <div style={{ fontSize: 13, color: 'var(--muted)' }}>No orders yet. Live SSE tracking appears here once you place one.</div>
+        <h3><Bike size={20} color="var(--accent)"/> Order tracking</h3>
+        <p>Follow your order here from the kitchen to your door.</p>
       </div>
     )
   }

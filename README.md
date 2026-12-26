@@ -4,7 +4,7 @@ Order from a simulated six-city food catalogue through Genie chat or a bearer-au
 
 **[Open Twiggy Genie](https://twiggy-genie-21g7.onrender.com/)** · [Health](https://twiggy-genie-21g7.onrender.com/health) · [API docs](https://twiggy-genie-21g7.onrender.com/docs) · [MCP endpoint](https://twiggy-genie-21g7.onrender.com/mcp)
 
-Render serves the React UI and FastAPI backend from one Docker service backed by Neon PostgreSQL. Select **Instant Sandbox Profile** to try the live demo. The first request can take longer after inactivity. See [deployment](DEPLOY.md) and [architecture](ARCHITECTURE.md).
+Render serves the React UI and FastAPI backend from one Docker service backed by Neon PostgreSQL. Select **Try demo → Start demo** to try the live demo. The first request can take longer after inactivity. See [deployment](DEPLOY.md) and [architecture](ARCHITECTURE.md).
 
 ## Run locally
 
@@ -19,7 +19,7 @@ python -m uvicorn app.main:app --app-dir backend --host 127.0.0.1 --port 8000
 
 Open http://127.0.0.1:8000. Startup creates missing tables and seeds the catalogue. A clean checkout uses local SQLite. An existing root `.env` can point at a different database. Review [.env.example](.env.example) before running against a shared database. For frontend development run `npm --prefix frontend run dev` with the API running.
 
-**Test login** — Select Instant Sandbox Profile on the sign-up screen. Each click creates a separate evaluation account without a shared password. To test persistent credentials, sign up with a new email and password, log out and log in again.
+**Test login** — Choose **Try demo**, set your preferences and select **Start demo**. Each click creates a separate evaluation account without a shared password. To test persistent credentials, sign up with a new email and password, log out and log in again.
 
 Try “order something spicy under 300 that arrives in 30 minutes, no peanuts, I am vegetarian” with the default Bengaluru profile. The local browser check returned a ₹297 dosa including delivery, with a 21-minute ETA. Try “do not confirm”, then “preview” and “yes”. An order over ₹2,000 requires another affirmative response.
 

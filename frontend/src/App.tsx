@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
-import { Compass, LogOut, MessageSquare } from 'lucide-react'
+import { Compass, LogOut, MessageSquare, MapPin, ShoppingBag, Moon, Sun } from 'lucide-react'
+import { Genie } from './components/Genie'
 import { api, getToken, setToken } from './api'
 import { AuthModal } from './components/AuthModal'
 import { CartPanel } from './components/CartPanel'
@@ -28,7 +29,12 @@ export default function App() {
 
 function Workspace() {
   const [user, setUser] = useState<UserProfile | null>(null)
-  const [tab, setTab] = useState<'chat' | 'explore'>('chat')
+  const [tab, setTab] = useState<'chat' | 'explore' | 'cart'>('chat')
+  const [dark, setDark] = useState(() => localStorage.getItem('twiggy-theme') === 'dark')
+  useEffect(() => {
+    document.documentElement.dataset.theme = dark ? 'dark' : 'light'
+    localStorage.setItem('twiggy-theme', dark ? 'dark' : 'light')
+  }, [dark])
   const [cart, setCart] = useState<Cart>(EMPTY_CART)
   const [orders, setOrders] = useState<Order[]>([])
   const [usualPrompt, setUsualPrompt] = useState<string | null>(null)
@@ -62,6 +68,9 @@ function Workspace() {
       // ignore
     }
     setToken(null)
+    setTab('chat')
+    setUsualPrompt(null)
+    setShowGroup(false)
     setUser(null)
     setCart(EMPTY_CART)
     setOrders([])
@@ -71,48 +80,51 @@ function Workspace() {
     return <div style={{ display: 'grid', placeItems: 'center', height: '100vh', color: 'var(--muted)' }}>Loading Twiggy Genie…</div>
   }
 
+  if (!user) return <AuthModal onAuth={hydrate} />
+
   return (
     <div className="app-shell">
       <header className="topbar">
         <div className="brand">
-          <div className="brand-badge">🧞</div>
-          <span>Twiggy Genie</span>
-          <span className="chip accent" style={{ fontSize: 11 }}>MCP /mcp</span>
+          <Genie />
+          <span>Twiggy <em>Genie</em></span>
         </div>
 
         <nav className="nav-pills">
-          <button className={`nav-pill ${tab === 'chat' ? 'active' : ''}`} onClick={() => setTab('chat')}>
+          <button aria-pressed={tab === 'chat'} className={`nav-pill ${tab === 'chat' ? 'active' : ''}`} onClick={() => setTab('chat')}>
             <MessageSquare size={14} /> Genie Chat
           </button>
-          <button className={`nav-pill ${tab === 'explore' ? 'active' : ''}`} onClick={() => setTab('explore')}>
+          <button aria-pressed={tab === 'explore'} className={`nav-pill ${tab === 'explore' ? 'active' : ''}`} onClick={() => setTab('explore')}>
             <Compass size={14} /> Explore
+          </button>
+          <button aria-pressed={tab === 'cart'} className={`nav-pill mobile-cart ${tab === 'cart' ? 'active' : ''}`} onClick={() => setTab('cart')}>
+            <ShoppingBag size={15}/> Cart {cart.item_count || ''}{orders.some(o => !['DELIVERED','CANCELLED'].includes(o.status)) && ' •'}
           </button>
         </nav>
 
-        {user ? (
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-            <div style={{ textAlign: 'right', fontSize: 12 }}>
-              <div style={{ fontWeight: 700 }}>{user.name}</div>
-              <div style={{ color: 'var(--muted)' }}>{user.city} · {user.diet}</div>
-            </div>
+          <div className="account">
+            <span className="location"><MapPin size={15} />{user.city}</span>
+            <button className="icon" title={dark ? 'Switch to light mode' : 'Switch to dark mode'} onClick={() => setDark(!dark)}>
+              {dark ? <Sun size={17}/> : <Moon size={17}/>}
+            </button>
             <button className="btn btn-ghost" style={{ padding: '7px 10px' }} onClick={handleLogout} title="Log out">
               <LogOut size={14} />
             </button>
           </div>
-        ) : <div />}
       </header>
 
-      <div className="workspace">
+      <div className="workspace" data-tab={tab}>
         <main className="main-pane">
-          {user && tab === 'chat' && (
+          <div className="chat-view">
             <ChatPanel
+              cart={cart}
               orders={orders}
               user={user}
               usualPrompt={usualPrompt}
               onCartChange={setCart}
               onOrderPlaced={(o) => setOrders((prev) => [o, ...prev.filter((x) => x.order_id !== o.order_id)])}
             />
-          )}
+          </div>
           {user && tab === 'explore' && (
             <ExplorePanel city={user.city} onCartChange={setCart} />
           )}
@@ -120,6 +132,7 @@ function Workspace() {
 
         <aside className="side-pane">
           <CartPanel
+            onExplore={() => setTab('explore')}
             cart={cart}
             onCartChange={setCart}
             onOrderPlaced={(o) => setOrders((prev) => [o, ...prev.filter((x) => x.order_id !== o.order_id)])}
@@ -129,7 +142,6 @@ function Workspace() {
         </aside>
       </div>
 
-      {!user && <AuthModal onAuth={hydrate} />}
       {showGroup && cart.restaurant && (
         <GroupOrderModal
           restaurantId={cart.restaurant.id}

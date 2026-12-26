@@ -18,9 +18,16 @@ export function ExplorePanel({ city, onCartChange }: Props) {
   const [picks, setPicks] = useState<Restaurant[]>([])
   const [restaurants, setRestaurants] = useState<Restaurant[]>([])
   const [err, setErr] = useState('')
+  const [loading, setLoading] = useState(true)
+  const [expanded, setExpanded] = useState<string | null>(null)
+  const [adding, setAdding] = useState(false)
+  const [notice, setNotice] = useState('')
 
   const load = async () => {
     setErr('')
+    setLoading(true)
+    setExpanded(null)
+    setNotice('')
     try {
       const res = await api.searchRestaurants({
         city,
@@ -33,6 +40,8 @@ export function ExplorePanel({ city, onCartChange }: Props) {
       setRestaurants(res.restaurants)
     } catch (e: any) {
       setErr(e.message)
+    } finally {
+      setLoading(false)
     }
   }
 
@@ -49,12 +58,19 @@ export function ExplorePanel({ city, onCartChange }: Props) {
   }, [weather, city])
 
   const quickAdd = async (dishId: string) => {
+    if (adding) return
+    setAdding(true)
+    setNotice('Adding to your cart…')
     setErr('')
     try {
       const c = await api.addToCart(dishId, 1)
       onCartChange(c)
+      setNotice('Added to cart · ₹' + c.total + ' including delivery')
     } catch (e: any) {
+      setNotice('')
       setErr(e.message)
+    } finally {
+      setAdding(false)
     }
   }
 
@@ -78,7 +94,7 @@ export function ExplorePanel({ city, onCartChange }: Props) {
         </div>
       </div>
 
-      <div style={{ display: 'flex', gap: 8, marginBottom: 14, flexWrap: 'wrap' }}>
+      <form className="filters" onSubmit={e => { e.preventDefault(); load() }}>
         <input className="text-input" placeholder="Search dish or restaurant..." value={query} onChange={(e) => setQuery(e.target.value)} />
         <select className="text-input" style={{ maxWidth: 160 }} value={cuisine} onChange={(e) => setCuisine(e.target.value)}>
           <option value="">All Cuisines</option>
@@ -88,10 +104,12 @@ export function ExplorePanel({ city, onCartChange }: Props) {
         </select>
         <input className="text-input" style={{ maxWidth: 120 }} type="number" placeholder="Max ₹" value={maxPrice} onChange={(e) => setMaxPrice(e.target.value)} />
         <input className="text-input" style={{ maxWidth: 120 }} type="number" placeholder="Max ETA" value={maxEta} onChange={(e) => setMaxEta(e.target.value)} />
-        <button className="btn btn-primary" onClick={load}><Search size={14} /> Filter</button>
-      </div>
+        <button className="btn btn-primary" disabled={loading}><Search size={14} /> Search</button>
+      </form>
 
-      {err && <div className="chip danger" style={{ marginBottom: 10 }}>{err}</div>}
+      {(err || notice) && <div role="status" className={`feedback ${err ? 'error' : ''}`}>{err || notice}</div>}
+      {loading && <p role="status">Finding nearby restaurants…</p>}
+      {!loading && !err && !restaurants.length && <p role="status">No matches. Try another dish or a wider price range.</p>}
 
       <div className="explore-grid">
         {restaurants.map((r) => (
@@ -103,7 +121,7 @@ export function ExplorePanel({ city, onCartChange }: Props) {
                   {r.cuisine} · {r.rating}★ · {r.delivery_eta_minutes} min
                 </div>
               </div>
-              <span className="chip">{r.id}</span>
+              <span className="chip">₹{r.delivery_fee} delivery</span>
             </div>
             <div style={{ fontSize: 12, color: 'var(--muted)', margin: '8px 0' }}>{r.description}</div>
             {r.injection_sanitized && (
@@ -112,17 +130,21 @@ export function ExplorePanel({ city, onCartChange }: Props) {
               </div>
             )}
             <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-              {(r.sample_dishes || []).slice(0, 2).map((d) => (
+              {(r.sample_dishes || []).slice(0, expanded === r.id ? undefined : 2).map((d) => (
                 <div key={d.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 12, background: 'var(--surface)', padding: '6px 8px', borderRadius: 8 }}>
                   <div>
                     <div style={{ fontWeight: 600 }}>{d.name}</div>
                     <div style={{ color: 'var(--muted)', fontSize: 11 }}>₹{d.price} · {d.veg_type} · spice {d.spice_level}/5</div>
                   </div>
-                  <button className="btn btn-primary" style={{ padding: '4px 8px', fontSize: 11 }} onClick={() => quickAdd(d.id)}>
+                  <button className="btn btn-primary" disabled={adding} style={{ padding: '9px 12px', fontSize: 12 }} onClick={() => quickAdd(d.id)}>
                     <Plus size={12} /> Add
                   </button>
                 </div>
               ))}
+              {(r.sample_dishes?.length ?? 0) > 2 && <button className="btn btn-ghost" aria-expanded={expanded === r.id}
+                onClick={() => setExpanded(expanded === r.id ? null : r.id)}>
+                {expanded === r.id ? 'Show less' : 'See all ' + r.sample_dishes?.length + ' matches'}
+              </button>}
             </div>
           </div>
         ))}

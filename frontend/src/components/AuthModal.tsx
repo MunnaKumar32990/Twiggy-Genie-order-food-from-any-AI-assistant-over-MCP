@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { Genie } from './Genie'
 import { api, setToken } from '../api'
 import type { UserProfile } from '../types'
 
@@ -6,11 +7,11 @@ const CITIES = ['Bengaluru', 'Mumbai', 'Delhi', 'Hyderabad', 'Chennai', 'Pune']
 const ALLERGENS = ['peanut', 'dairy', 'gluten', 'soy', 'shellfish', 'egg', 'tree_nut']
 
 export function AuthModal({ onAuth }: { onAuth: (user: UserProfile) => void }) {
-  const [mode, setMode] = useState<'signup' | 'login'>('signup')
+  const [mode, setMode] = useState<'signup' | 'login' | 'demo'>('demo')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [address, setAddress] = useState('')
-  const [name, setName] = useState('Aarav Sharma')
+  const [name, setName] = useState('')
   const [city, setCity] = useState('Bengaluru')
   const [diet, setDiet] = useState<'veg' | 'jain' | 'eggetarian' | 'nonveg'>('veg')
   const [allergens, setAllergens] = useState<string[]>(['peanut'])
@@ -55,17 +56,15 @@ export function AuthModal({ onAuth }: { onAuth: (user: UserProfile) => void }) {
   }
 
   return (
-    <div className="modal-backdrop">
+    <div className="modal-backdrop onboarding">
       <div className="modal">
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 14 }}>
-          <div className="brand-badge">🧞</div>
-          <div>
-            <h2 style={{ margin: 0, fontSize: 20 }}>Twiggy Genie</h2>
-            <div style={{ fontSize: 12, color: 'var(--muted)' }}>Order food from any AI assistant, over MCP</div>
-          </div>
+        <div className="welcome">
+          <Genie/>
+          <h2>Twiggy <em>Genie</em></h2>
+          <p>{mode === 'demo' ? 'Try a practice order. No account or payment needed.' : mode === 'login' ? 'Welcome back. Sign in to see your orders.' : 'Save your food preferences and order history.'}</p>
         </div>
-
-        <div style={{ display: 'flex', gap: 6, marginBottom: 16 }}>
+        <div className="nav-pills">
+          <button type="button" className={`nav-pill ${mode === 'demo' ? 'active' : ''}`} onClick={() => setMode('demo')}>Try demo</button>
           <button type="button" className={`nav-pill ${mode === 'signup' ? 'active' : ''}`} onClick={() => setMode('signup')}>
             Sign Up
           </button>
@@ -74,7 +73,8 @@ export function AuthModal({ onAuth }: { onAuth: (user: UserProfile) => void }) {
           </button>
         </div>
 
-        <form onSubmit={handleSubmit}>
+        <form onSubmit={mode === 'demo' ? e => { e.preventDefault(); quickDemo() } : handleSubmit}>
+          {mode !== 'demo' && <>
           <div className="field">
             <label>Email</label>
             <input className="text-input" type="email" required value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@twiggy.in" />
@@ -84,16 +84,17 @@ export function AuthModal({ onAuth }: { onAuth: (user: UserProfile) => void }) {
             <input className="text-input" type="password" required value={password} onChange={(e) => setPassword(e.target.value)} />
           </div>
 
-          {mode === 'signup' && (
+          </>}
+          {mode !== 'login' && (
             <>
-              <label>Delivery address
+              {mode === 'signup' && <label className="field">Delivery address
                 <input className="text-input" placeholder="Use default city address" value={address} onChange={e => setAddress(e.target.value)} />
-              </label>
-              <div className="grid-2">
-                <div className="field">
+              </label>}
+              <div className={mode === 'signup' ? 'grid-2' : ''}>
+                {mode === 'signup' && <div className="field">
                   <label>Name</label>
-                  <input className="text-input" value={name} onChange={(e) => setName(e.target.value)} />
-                </div>
+                  <input className="text-input" required value={name} onChange={(e) => setName(e.target.value)} />
+                </div>}
                 <div className="field">
                   <label>City</label>
                   <select className="text-input" value={city} onChange={(e) => setCity(e.target.value)}>
@@ -113,21 +114,22 @@ export function AuthModal({ onAuth }: { onAuth: (user: UserProfile) => void }) {
                 </div>
                 <div className="field">
                   <label>Default Budget (₹)</label>
-                  <input className="text-input" type="number" value={budget} onChange={(e) => setBudget(Number(e.target.value))} />
+                  <input className="text-input" type="number" min="0" required value={budget} onChange={(e) => setBudget(Number(e.target.value))} />
                 </div>
               </div>
               <div className="field">
-                <label>Allergens (hard-blocked in code)</label>
+                <label>Allergens to avoid</label>
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
                   {ALLERGENS.map((a) => (
                     <button
                       type="button"
                       key={a}
+                      aria-pressed={allergens.includes(a)}
                       className={`chip ${allergens.includes(a) ? 'danger' : ''}`}
                       style={{ cursor: 'pointer' }}
                       onClick={() => toggleAllergen(a)}
                     >
-                      {a}
+                      {allergens.includes(a) && '✓ '}{a.replace('_', ' ')}
                     </button>
                   ))}
                 </div>
@@ -135,14 +137,11 @@ export function AuthModal({ onAuth }: { onAuth: (user: UserProfile) => void }) {
             </>
           )}
 
-          {error && <div style={{ color: '#fca5a5', fontSize: 12, marginBottom: 10 }}>{error}</div>}
+          {error && <div style={{ color: 'var(--red)', fontSize: 12, marginBottom: 10 }}>{error}</div>}
 
           <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
             <button className="btn btn-primary" disabled={loading} type="submit">
-              {loading ? 'Please wait...' : mode === 'signup' ? 'Create Account & Start' : 'Log In'}
-            </button>
-            <button className="btn btn-ghost" disabled={loading} type="button" onClick={quickDemo}>
-              Instant Sandbox Profile (via /api/eval/token)
+              {loading ? 'Opening Genie…' : mode === 'demo' ? 'Start demo →' : mode === 'signup' ? 'Create account' : 'Log in'}
             </button>
           </div>
         </form>

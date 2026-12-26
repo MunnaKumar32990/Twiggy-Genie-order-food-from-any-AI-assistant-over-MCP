@@ -4,13 +4,14 @@ import { api } from '../api'
 import type { Cart, Order, OrderPreview } from '../types'
 
 interface Props {
+  onExplore: () => void
   cart: Cart
   onCartChange: (c: Cart) => void
   onOrderPlaced: (o: Order) => void
   onOpenGroup: () => void
 }
 
-export function CartPanel({ cart, onCartChange, onOrderPlaced, onOpenGroup }: Props) {
+export function CartPanel({ cart, onCartChange, onOrderPlaced, onOpenGroup, onExplore }: Props) {
   const [preview, setPreview] = useState<OrderPreview | null>(null)
   const [confirmHighValue, setConfirmHighValue] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -68,7 +69,7 @@ export function CartPanel({ cart, onCartChange, onOrderPlaced, onOpenGroup }: Pr
     <div className="card">
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
         <h3 style={{ display: 'flex', alignItems: 'center', gap: 7, margin: 0 }}>
-          <ShoppingBag size={17} color="var(--accent)" /> Live Cart
+          <ShoppingBag size={19} color="var(--accent)" /> Your cart
         </h3>
         {cart.items.length > 0 && (
           <button className="btn btn-ghost" style={{ padding: '4px 8px', fontSize: 11 }} onClick={() => api.clearCart().then(onCartChange)}>
@@ -84,8 +85,11 @@ export function CartPanel({ cart, onCartChange, onOrderPlaced, onOpenGroup }: Pr
       )}
 
       {cart.items.length === 0 ? (
-        <div style={{ fontSize: 13, color: 'var(--muted)', padding: '14px 0' }}>
-          Your cart is empty. Ask Genie or add dishes from Explore.
+        <div className="empty-cart">
+          <span><ShoppingBag size={32} strokeWidth={1.6}/></span>
+          <strong>Your cart is empty</strong>
+          <p>Ask Genie for a dish or browse nearby restaurants.</p>
+          <button className="btn btn-ghost" onClick={onExplore}>Explore restaurants →</button>
         </div>
       ) : (
         <>
@@ -98,9 +102,9 @@ export function CartPanel({ cart, onCartChange, onOrderPlaced, onOpenGroup }: Pr
                 </div>
               </div>
               <div className="qty-box">
-                <button className="qty-btn" onClick={() => updateQty(it.dish_id, it.quantity - 1)}>-</button>
+                <button aria-label={'Remove one ' + it.dish_name} className="qty-btn" onClick={() => updateQty(it.dish_id, it.quantity - 1)}>−</button>
                 <span style={{ minWidth: 16, textAlign: 'center', fontWeight: 600 }}>{it.quantity}</span>
-                <button className="qty-btn" onClick={() => updateQty(it.dish_id, it.quantity + 1)}>+</button>
+                <button aria-label={'Add one ' + it.dish_name} className="qty-btn" onClick={() => updateQty(it.dish_id, it.quantity + 1)}>+</button>
               </div>
             </div>
           ))}
@@ -123,7 +127,7 @@ export function CartPanel({ cart, onCartChange, onOrderPlaced, onOpenGroup }: Pr
             </div>
           )}
 
-          {error && <div style={{ color: '#fca5a5', fontSize: 12, marginTop: 8 }}>{error}</div>}
+          {error && <div style={{ color: 'var(--red)', fontSize: 12, marginTop: 8 }}>{error}</div>}
 
           {!preview ? (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 12 }}>
@@ -137,10 +141,10 @@ export function CartPanel({ cart, onCartChange, onOrderPlaced, onOpenGroup }: Pr
           ) : (
             <div style={{ marginTop: 12, padding: 10, borderRadius: 10, background: 'var(--surface)', border: '1px solid var(--border)' }}>
               <div style={{ fontSize: 11, color: 'var(--muted)', marginBottom: 6 }}>
-                Server <code>confirmation_id</code>: <strong style={{ color: 'var(--text)' }}>{preview.confirmation_id.slice(0, 14)}…</strong>
+                Deliver to <strong style={{ color: 'var(--text)' }}>{preview.delivery_address}</strong>
               </div>
               {preview.requires_secondary_confirm && (
-                <label style={{ display: 'flex', gap: 8, fontSize: 12, color: '#fcd34d', marginBottom: 8, alignItems: 'center' }}>
+                <label style={{ display: 'flex', gap: 8, fontSize: 12, color: 'var(--amber)', marginBottom: 8, alignItems: 'center' }}>
                   <input type="checkbox" checked={confirmHighValue} onChange={(e) => setConfirmHighValue(e.target.checked)} />
                   I explicitly confirm this ₹{preview.total} high-value order
                 </label>
@@ -153,6 +157,7 @@ export function CartPanel({ cart, onCartChange, onOrderPlaced, onOpenGroup }: Pr
               >
                 {busy ? 'Placing...' : `Confirm & Place Order (₹${preview.total})`}
               </button>
+              <button className="btn btn-ghost" style={{ width: '100%', marginTop: 6 }} disabled={busy} onClick={() => setPreview(null)}>Back to cart</button>
             </div>
           )}
         </>
