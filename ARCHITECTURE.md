@@ -1,5 +1,11 @@
 # How Twiggy Genie processes an order
 
+## Public deployment
+
+[Genie web app](https://twiggy-genie-21g7.onrender.com/) · [Health check](https://twiggy-genie-21g7.onrender.com/health) · [REST contract](https://twiggy-genie-21g7.onrender.com/docs) · [Streamable HTTP MCP](https://twiggy-genie-21g7.onrender.com/mcp)
+
+Render built [release ee08dfb](https://github.com/MunnaKumar32990/Twiggy-Genie-order-food-from-any-AI-assistant-over-MCP/commit/ee08dfb5400c39932d0588467f4873484d0184d9) from the [Dockerfile](Dockerfile). FastAPI serves the compiled frontend, REST routes and MCP on one HTTPS origin. Render supplies the Neon connection string at runtime. The live catalogue contains 120 restaurants and 3,000 dishes.
+
 ```mermaid
 flowchart LR
     A[External MCP assistant] -->|Streamable HTTP, Bearer| B[/mcp]
@@ -10,9 +16,19 @@ flowchart LR
     C --> G[Catalogue, cart and order services]
     F --> G
     G --> H[Diet, allergens, restaurant and budget checks]
-    H --> I[(SQLAlchemy)]
+    H -->|SQLAlchemy| I[(Neon PostgreSQL)]
     J[Seed and sanitize catalogue] --> I
 ```
+
+## Verification boundaries
+
+The [Render evaluation](evals/results/live.md) completed on 26 December 2026 at 09:53 UTC against release `ee08dfb`. All 40 supplied intents and 12 adversarial checks passed with zero recorded constraint violations. The [case log](evals/results/live.json) includes each action, latency, tool count and trap outcome. Of the 40 intents, 17 reached a confirmed simulated purchase, 6 required clarification, 11 found no match and 6 triggered allergy refusals.
+
+The sequential run averaged 3.4 tool calls and 9,966.1 ms per intent. Median latency was 5.16 seconds and the nearest-rank 95th percentile was 19.69 seconds. Timing starts after profile creation and reference enumeration, includes any confirmation round trip and excludes the 12 traps. The deterministic planner incurred an estimated US$0 in model charges.
+
+- **Browser.** A vegetarian Bengaluru profile excluding peanuts received a ₹297 dosa preview with a 21-minute ETA. “Do not confirm” kept the cart and revoked the preview. A read-only Neon query verified the stored state.
+- **HTTP evaluation.** The [grader](evals/run_evals.py) sends profile creation, chat, cart, menu and order requests to Render in live mode. It checks unauthenticated access at `/mcp`. A temporary SQLite copy of the bundled catalogue supplies expected outcomes and test inputs. The injection check fetches all eight flagged menus over HTTPS and compares the returned descriptions with the sanitized reference.
+- **MCP transport.** The [Python SDK client](backend/tests/test_remote.py) separately initialized a session, checked input and output schemas and invoked all eight tools on Render. Neon recorded the ₹173 test order as cancelled. This check is separate from the 52 evaluation cases.
 
 ## Trust boundaries
 
@@ -49,7 +65,7 @@ Passwords use salted PBKDF2. Only digests of random bearer tokens are persisted.
 
 ## Walkthrough example
 
-The original grader could accept an empty cart. The stricter grader enumerated safe catalogue choices and caught five failures for “jain food, gluten free”. The planner treated the word gluten as a request for a prohibited ingredient. Recognizing both “without gluten” and “gluten free” fixed the refusal. Compare the [first strict run](evals/results/strict_baseline.md) with the [current report](evals/results/verified.md).
+The original grader could accept an empty cart. The stricter grader enumerated safe catalogue choices and caught five failures for “jain food, gluten free”. The planner treated the word gluten as a request for a prohibited ingredient. Recognizing both “without gluten” and “gluten free” fixed the refusal. Compare the [first strict run](evals/results/strict_baseline.md) with the [local regression report](evals/results/verified.md).
 
 Another regression allowed “do not confirm” to match a single affirmative word. The replacement checks the whole reply and revokes stale consent. Tests also submit one preview concurrently and require exactly one successful redemption.
 
